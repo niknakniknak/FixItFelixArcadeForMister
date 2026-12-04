@@ -831,7 +831,7 @@ index 9cd9143b1..b319c1478 100644
      .ioctl_wait      ( hps_wait     | sd_wait  ),
      .ioctl_upload    ( hps_upload     ),
 diff --git a/modules/jtframe/target/mister/hdl/jtframe_mister_dwnld.v b/modules/jtframe/target/mister/hdl/jtframe_mister_dwnld.v
-index 566c133a7..5f771cd78 100644
+index 566c133a7..4d747fc62 100644
 --- a/modules/jtframe/target/mister/hdl/jtframe_mister_dwnld.v
 +++ b/modules/jtframe/target/mister/hdl/jtframe_mister_dwnld.v
 @@ -27,6 +27,8 @@ module jtframe_mister_dwnld(
@@ -915,7 +915,7 @@ index 566c133a7..5f771cd78 100644
              ioctl_rom  <= 0;
              ddr_dwn    <= 0;
          end
-@@ -243,7 +264,21 @@ assign ddram_addr = { 4'd3, ddram_page, {BW{1'b0}} };
+@@ -243,16 +264,50 @@ assign ddram_addr = { 4'd3, ddram_page, {BW{1'b0}} };
  assign buffer_we  = ddram_wait;
  
  wire cnt_over = &ddram_cnt;
@@ -936,15 +936,19 @@ index 566c133a7..5f771cd78 100644
 +    end
 +endgenerate
  
++// Avalon: the read is held while ddram_busy; the read data come whatever ddram_busy says
  always @(posedge clk, posedge rst) begin
      if( rst ) begin
-@@ -251,8 +286,28 @@ always @(posedge clk, posedge rst) begin
++        ddram_rd   <= 0;
+         ddram_cnt  <= 0;
          ddram_page <= 0;
          ddram_wait <= 0;
          tx_start   <= 0;
-+        queued     <= 0;
-     end else if(!ddram_busy ) begin
+-    end else if(!ddram_busy ) begin
 -        if( ddr_dwn  ) begin
++        queued     <= 0;
++    end else begin
++        if( !ddram_busy ) ddram_rd <= 0;
 +        if( ddr_dwn && PREF!=0 ) begin
 +            tx_start <= pref_start;
 +            if( pref_done != pref_start ) queued <= pref_done ? queued+2'd1 : queued-2'd1;
@@ -954,29 +958,47 @@ index 566c133a7..5f771cd78 100644
 +                    ddram_rd   <= 1;
 +                    ddram_wait <= 1;
 +                end
-+            end else begin
-+                ddram_rd <= 0;
-+                if( ddram_dout_ready ) begin
-+                    ddram_cnt <= ddram_cnt + 1'b1;
-+                    if( cnt_over ) begin
-+                        ddram_wait <= 0;
-+                        ddram_page <= ddram_page + 1'd1;
-+                    end
++            end else if( ddram_dout_ready ) begin
++                ddram_cnt <= ddram_cnt + 1'b1;
++                if( cnt_over ) begin
++                    ddram_wait <= 0;
++                    ddram_page <= ddram_page + 1'd1;
 +                end
 +            end
 +        end else if( ddr_dwn ) begin
              if( !ddram_wait ) begin
                  ddram_cnt  <= 0;
                  tx_start   <= 0;
-@@ -275,6 +330,7 @@ always @(posedge clk, posedge rst) begin
-             ddram_rd   <= 0;
+@@ -260,21 +315,18 @@ always @(posedge clk, posedge rst) begin
+                     ddram_rd   <= 1;
+                     ddram_wait <= 1;
+                 end
+-            end else begin
+-                ddram_rd <= 0;
+-                if( ddram_dout_ready ) begin
+-                    ddram_cnt <= ddram_cnt + 1'b1;
+-                    if( cnt_over ) begin
+-                        ddram_wait <= 0;
+-                        tx_start   <= 1;
+-                        ddram_page <= ddram_page + 1'd1;
+-                    end
++            end else if( ddram_dout_ready ) begin
++                ddram_cnt <= ddram_cnt + 1'b1;
++                if( cnt_over ) begin
++                    ddram_wait <= 0;
++                    tx_start   <= 1;
++                    ddram_page <= ddram_page + 1'd1;
+                 end
+             end
+         end else begin
+-            ddram_rd   <= 0;
              tx_start   <= 0;
              ddram_wait <= 0;
 +            queued     <= 0;
          end
      end
  end
-@@ -283,6 +339,11 @@ reg [ 1:0] st;
+@@ -283,6 +335,11 @@ reg [ 1:0] st;
  reg        next_wr;
  reg [ 5:0] timeout;
  
@@ -988,7 +1010,7 @@ index 566c133a7..5f771cd78 100644
  // Send to core
  always @(posedge clk, posedge rst) begin
      if( rst ) begin
-@@ -292,6 +353,37 @@ always @(posedge clk, posedge rst) begin
+@@ -292,6 +349,37 @@ always @(posedge clk, posedge rst) begin
          dump_ser <= 64'd0;
          st       <= 2'd0;
          timeout  <= 5'd0;
@@ -1026,7 +1048,7 @@ index 566c133a7..5f771cd78 100644
      end else begin
          if( tx_start ) begin
              tx_done <= 0;
-@@ -306,7 +398,8 @@ always @(posedge clk, posedge rst) begin
+@@ -306,7 +394,8 @@ always @(posedge clk, posedge rst) begin
              timeout <= st==2'd2 ? 5'd0 : (timeout+1'd1);
              case( st )
                  default: st <= st+1'd1;
